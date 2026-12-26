@@ -1,4 +1,4 @@
-from django.contrib.auth import get_user_model
+﻿from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db.models import Count, Q
@@ -10,31 +10,34 @@ from .forms import CommentForm, PostForm, ProfileForm
 from .models import Category, Comment, Post
 
 
-def public_posts():
-    return Q(is_published=True, category__is_published=True,
-             pub_date__lte=timezone.now())
-
-
-def post_list():
-    return Post.objects.select_related('author', 'location', 'category').annotate(
+def filter_published(posts, user=None):
+    condition = Q(is_published=True, category__is_published=True,
+                  pub_date__lte=timezone.now())
+    if user and user.is_authenticated:
+        condition |= Q(author=user)
+    return posts.filter(condition).annotate(
         comment_count=Count('comments')
-    )
+    ).order_by(*Post._meta.ordering)
 
 
 def page(request, posts):
-    return Paginator(posts.order_by('-pub_date', '-pk'), 10).get_page(request.GET.get('page'))
+    return Paginator(posts, 10).get_page(request.GET.get('page'))
 
 
 def visible_post(request, post_id):
     return get_object_or_404(
-        post_list().filter(public_posts() | Q(author_id=request.user.pk)),
+        filter_published(
+            Post.objects.select_related('author', 'location', 'category'),
+            user=request.user,
+        ),
         pk=post_id,
     )
 
 
 def index(request):
     return render(request, 'blog/index.html', {
-        'page_obj': page(request, post_list().filter(public_posts())),
+        'page_obj': page(request, filter_published(
+            Post.objects.select_related('author', 'location', 'category'))),
     })
 
 
@@ -42,15 +45,18 @@ def category_posts(request, category_slug):
     category = get_object_or_404(Category, slug=category_slug, is_published=True)
     return render(request, 'blog/category.html', {
         'category': category,
-        'page_obj': page(request, post_list().filter(public_posts(), category=category)),
+        'page_obj': page(request, filter_published(
+            category.posts.select_related('author', 'location', 'category'))),
     })
 
 
 def profile(request, username):
     user = get_object_or_404(get_user_model(), username=username)
-    posts = post_list().filter(author=user)
+    posts = Post.objects.select_related('author', 'location', 'category').filter(author=user)
     if request.user != user:
-        posts = posts.filter(public_posts())
+        posts = filter_published(posts)
+    else:
+        posts = posts.annotate(comment_count=Count('comments')).order_by(*Post._meta.ordering)
     return render(request, 'blog/profile.html', {
         'profile': user, 'page_obj': page(request, posts),
     })
@@ -67,7 +73,16 @@ def edit_profile(request):
 
 
 def post_detail(request, post_id):
-    post = visible_post(request, post_id)
+    post = get_object_or_404(Post, pk=post_id)
+    if not post.is_published and request.user != post.author:
+        post = get_object_or_404(
+            Post.objects.filter(
+                is_published=True,
+                category__is_published=True,
+                pub_date__lte=timezone.now(),
+            ),
+            pk=post_id,
+        )
     return render(request, 'blog/detail.html', {
         'post': post, 'form': CommentForm(),
         'comments': post.comments.select_related('author'),

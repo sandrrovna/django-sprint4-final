@@ -1,4 +1,4 @@
-from django.conf import settings
+﻿from django.conf import settings
 from django.db import models
 
 
@@ -34,7 +34,7 @@ class Post(PublishedModel):
     location = models.ForeignKey(
         Location, on_delete=models.SET_NULL, null=True, blank=True,
     )
-    category = models.ForeignKey(Category, on_delete=models.SET_NULL, null=True)
+    category = models.ForeignKey(Category, on_delete=models.SET_NULL, null=True, related_name='posts')
     image = models.ImageField('Изображение', upload_to='posts/', blank=True)
 
     class Meta:
@@ -52,3 +52,4 @@ class Comment(models.Model):
 
     class Meta:
         ordering = ('created_at', 'pk')
+
